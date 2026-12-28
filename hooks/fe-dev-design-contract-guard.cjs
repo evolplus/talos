@@ -20,6 +20,12 @@
 //     and it contains non-empty reference-render, composition, asset, element,
 //     and implementation-trace evidence.
 //   - Refuse the write (exit 2) with a kit-aware message if any check fails.
+//   - Allow the write when the task header explicitly declares no UI surface
+//     (`Design sub-status:` / `Linked Surface:` = `N/A`, `N/A (reason)`,
+//     `N/A — reason`, ...). No honest design contract can exist for a scaffold,
+//     build-script or pure-library task. Anything short of an explicit
+//     declaration — task file missing, fields omitted, TBD, or a real value in
+//     either field — still requires the contract.
 //
 // What this hook does NOT do:
 //   - Block non-FE-Dev contexts (BE Dev, QA-Exec, Orchestrator). Those are
@@ -41,6 +47,7 @@ const fs = require('fs');
 const path = require('path');
 const { stripFencedCodeBlocks } = require('./lib/strip-fences.cjs');
 const IDS = require('./lib/artifact-ids.cjs');
+const { findTaskFile, readTaskMeta, declaresNonUI } = require('./lib/task-surface.cjs');
 
 // ─── Frontend source extensions ───
 const FE_SOURCE_EXTENSIONS = new Set([
@@ -93,8 +100,11 @@ function extractPaths(toolName, toolInput) {
 }
 
 function resolveContext(cwd, candidates) {
-  const tryString = (s) => {
-    if (typeof s !== 'string' || !s) return null;
+  const tryString = (raw) => {
+    if (typeof raw !== 'string' || !raw) return null;
+    // Anchor a relative `.worktrees/<name>/...` path on the event cwd, or the
+    // project root (and with it the task file) cannot be located.
+    const s = !path.isAbsolute(raw) && cwd ? path.resolve(cwd, raw) : raw;
     const m = s.match(FE_DEV_WORKTREE_RE);
     if (!m) return null;
     const taskId = m[1];
@@ -238,8 +248,8 @@ function checkDesignContract(projectRoot, taskId, worktreeRoot) {
 }
 
 async function main() {
-  // Escape hatch — operator-explicit override for non-UI FE tasks
-  // (e.g., pure typescript refactor of an internal lib that has no UI surface).
+  // Escape hatch — operator-explicit, session-wide override. A non-UI FE task does
+  // not need it: declare the task's design fields N/A in its header instead.
   // Document rationale per task in the task file's Notes section.
   if (process.env.CLAUDE_SKIP_DESIGN_CONTRACT_CHECK === '1') {
     process.stderr.write(
@@ -279,6 +289,18 @@ async function main() {
 
   if (frozen && issues.length === 0) process.exit(0);
 
+  // Read from the project root only: docs/plan/** is Orchestrator-owned there, so
+  // the dispatched role cannot exempt itself through its worktree copy.
+  const taskFile = findTaskFile(ctx.projectRoot, ctx.taskId);
+  const meta = taskFile ? readTaskMeta(taskFile) : null;
+  if (declaresNonUI(meta)) process.exit(0);
+
+  const surfaceNote = !meta
+    ? 'task file docs/plan/*/tasks/' + ctx.taskId + '.md was not found or not readable, so the task is treated as UI-bearing.'
+    : 'task header has Design sub-status: ' + (meta.designSubStatus || '(not declared)') +
+      '; Linked Surface: ' + (meta.linkedSurface || '(not declared)') +
+      ' - not an explicit non-UI declaration.';
+
   let reason;
   if (!foundPath) {
     reason = 'Did not find docs/uiux/refs/' + ctx.taskId + '.md at any of:\n' +
@@ -294,7 +316,8 @@ async function main() {
     'fe-dev-design-contract-guard: BLOCKED — FE Dev ' + toolName + ' on ' + feSourcePath + '.\n' +
     '  Task: ' + ctx.taskId + '\n' +
     '  Reason: per-task design contract is not Frozen and content-complete.\n' +
-    '  ' + reason + '\n\n' +
+    '  ' + reason + '\n' +
+    '  UI surface: ' + surfaceNote + '\n\n' +
     '  Per .claude/agents/_templates/fe-dev.md § Design Contract Hard Rules:\n' +
     '    "Never start UI implementation while `docs/uiux/refs/<task-id>.md` is `Draft`."\n' +
     '    The Frozen refs file must also include non-empty reference-render, composition, asset-export, element, and trace rows.\n\n' +
@@ -309,7 +332,11 @@ async function main() {
     '       reference render + composition + asset export/use traces + Design Element Manifest + Implementation Trace Matrix;\n' +
     '       set `Status: Frozen` once all checks pass.\n' +
     '    5. THEN proceed to source-code implementation.\n\n' +
-    '  Escape hatch (non-UI FE tasks only): CLAUDE_SKIP_DESIGN_CONTRACT_CHECK=1 (set in the env Claude Code is LAUNCHED with; an inline prefix or a Bash-call export never reaches hooks)\n' +
+    '  If this task has NO UI surface (scaffold, build script, pure library code), do not write a\n' +
+    '  design contract for it. Ask the Orchestrator to declare it in the task header, which this role\n' +
+    '  does not own: `Design sub-status: N/A - <reason>` and `Linked Surface: N/A - <reason>`.\n\n' +
+    '  Escape hatch (operator-explicit; disables this check for EVERY task in the session):\n' +
+    '  CLAUDE_SKIP_DESIGN_CONTRACT_CHECK=1 (set in the env Claude Code is LAUNCHED with; an inline prefix or a Bash-call export never reaches hooks)\n' +
     '  Document the rationale in the task file\'s Notes section.\n'
   );
   process.exit(2);

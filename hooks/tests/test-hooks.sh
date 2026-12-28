@@ -2100,6 +2100,19 @@ run_exit "design-substatus: blocks a report with no Verdict field" 2 \
     "$DESIGN_SUBSTATUS" "$DS_CONFIRMED" "CLAUDE_PROJECT_DIR=$FIX_ROOT/design-verdict-noverdict"
 run_stderr_contains "design-substatus: the no-verdict block says so" "$DESIGN_SUBSTATUS" \
     "$DS_CONFIRMED" "has no Verdict field" "CLAUDE_PROJECT_DIR=$FIX_ROOT/design-verdict-noverdict"
+# === Design lineage: the handoff and its report belong to the design task ===
+ds_lineage() {  # $1 lineage value
+  printf '%s\n' '# T-020 - Login build' '' '- Track: fe' '- Status: not-started' '- Design sub-status: design-confirmed' "- Design lineage: $1" > "$FIX_ROOT/design-substatus-task-lineage.md"
+  task_payload_from_file "$FIX_ROOT/design-substatus-task-lineage.md" T-020
+}
+DS_OK="CLAUDE_PROJECT_DIR=$FIX_ROOT/design-substatus-ok"
+run_exit "design-substatus: handoff-only lineage to a complete record allows" 0 "$DESIGN_SUBSTATUS" "$(ds_lineage 'T-010 (handoff only)')" "$DS_OK"
+run_exit "design-substatus: full lineage to a complete record allows" 0 "$DESIGN_SUBSTATUS" "$(ds_lineage 'T-010')" "$DS_OK"
+run_exit "design-substatus: lineage to an incomplete handoff blocks" 2 "$DESIGN_SUBSTATUS" "$(ds_lineage 'T-011 (handoff only)')" "$DS_OK"
+run_exit "design-substatus: lineage to a missing record blocks" 2 "$DESIGN_SUBSTATUS" "$(ds_lineage 'T-099 (handoff only)')" "$DS_OK"
+run_exit "design-substatus: self-referencing lineage falls back and blocks" 2 "$DESIGN_SUBSTATUS" "$(ds_lineage 'T-020 (handoff only)')" "$DS_OK"
+run_exit "design-substatus: lineage does not excuse an unqualified report" 2 "$DESIGN_SUBSTATUS" "$(ds_lineage 'T-010 (handoff only)')" "CLAUDE_PROJECT_DIR=$FIX_ROOT/design-verdict-t245"
+run_stderr_contains "design-substatus: lineage block names the origin record" "$DESIGN_SUBSTATUS" "$(ds_lineage 'T-099 (handoff only)')" "docs/uiux/handoffs/T-099.md" "$DS_OK"
 run_exit "design-substatus: skips non-confirmed design sub-status" 0 \
     "$DESIGN_SUBSTATUS" "$(task_payload_from_file "$FIX_ROOT/design-substatus-task-review.md")" "CLAUDE_PROJECT_DIR=$FIX_ROOT/design-substatus-missing"
 
@@ -2898,6 +2911,48 @@ run_exit "fe-design: Frozen contract missing visual evidence blocks" 2 "$FE_GUAR
 run_exit "fe-design: docs/ write passes (no contract needed)" 0 "$FE_GUARD" "$(fe_w "$FE_FIX/.worktrees/fe-dev-T-200/docs/uiux/refs/T-200.md" "$FE_FIX/.worktrees/fe-dev-T-200")"
 run_exit "fe-design: JSON config passes"                   0 "$FE_GUARD" "$(fe_w "$FE_FIX/.worktrees/fe-dev-T-200/package.json" "$FE_FIX/.worktrees/fe-dev-T-200")"
 run_exit "fe-design: .md write passes"                     0 "$FE_GUARD" "$(fe_w "$FE_FIX/.worktrees/fe-dev-T-200/README.md" "$FE_FIX/.worktrees/fe-dev-T-200")"
+
+# === Explicit non-UI declaration in the task header — ALLOW without a contract ===
+mkdir -p "$FE_FIX/docs/plan/phase-01/tasks"
+fe_task() {  # $1 task id, remaining args = header lines
+  local id="$1"; shift
+  printf '%s\n' "# $id" '- Phase: phase-01' '- Status: in-progress' "$@" > "$FE_FIX/docs/plan/phase-01/tasks/$id.md"
+}
+fe_src() { fe_w "$FE_FIX/.worktrees/fe-dev-$1/frontend/src/app/layout.tsx" "$FE_FIX/.worktrees/fe-dev-$1"; }
+fe_task T-501 '- Track: fe' '- Linked Surface: N/A — scaffold' '- Design sub-status: N/A — scaffold'
+fe_task T-502 '- Track: fe' '- Linked Surface: N/A (build script)'
+fe_task T-503 '- Track: fe' '- **Design sub-status:** `n/a` <!-- pure library code -->'
+fe_task T-504 '- Track: be+fe' '- Linked Surface: null' '- Design sub-status: (only when track is fe or be+fe with UI surface)'
+run_exit "fe-design: both fields 'N/A — scaffold' allow"      0 "$FE_GUARD" "$(fe_src T-501)"
+run_exit "fe-design: Linked Surface 'N/A (reason)' allows"    0 "$FE_GUARD" "$(fe_src T-502)"
+run_exit "fe-design: bold sub-status n/a + comment allows"    0 "$FE_GUARD" "$(fe_src T-503)"
+run_exit "fe-design: explicit null beside an unfilled placeholder allows" 0 "$FE_GUARD" "$(fe_src T-504)"
+run_exit "fe-design: non-UI allows with cwd=main root"        0 "$FE_GUARD" "$(fe_w "$FE_FIX/.worktrees/fe-dev-T-501/frontend/src/app/page.tsx" "$FE_FIX")"
+run_exit "fe-design: non-UI allows a relative worktree path"  0 "$FE_GUARD" "$(fe_w ".worktrees/fe-dev-T-501/frontend/src/app/page.tsx" "$FE_FIX")"
+
+# === Anything short of an explicit declaration — still BLOCK ===
+fe_task T-510 '- Track: fe' '- Linked Surface: Login page' '- Design sub-status: design-confirmed'
+fe_task T-511 '- Track: fe' '- Linked Surface: Login page' '- Design sub-status: N/A'
+fe_task T-512 '- Track: fe' '- Linked Surface: N/A' '- Design sub-status: design-ready-for-review'
+fe_task T-513 '- Track: fe'
+fe_task T-514 '- Track: fe' '- Linked Surface: TBD' '- Design sub-status: TBD'
+fe_task T-515 '- Track: fe' '- Linked Surface: N/A' '- Design sub-status: TBD'
+fe_task T-516 '- Track: fe' '- Design sub-status: (only when track is fe or be+fe with UI surface)'
+fe_task T-517 '- Track: fe' '' '## Notes' '- Linked Surface: N/A'
+run_exit "fe-design: real UI task without contract blocks"    2 "$FE_GUARD" "$(fe_src T-510)"
+run_exit "fe-design: real surface outranks N/A sub-status"    2 "$FE_GUARD" "$(fe_src T-511)"
+run_exit "fe-design: real sub-status outranks N/A surface"    2 "$FE_GUARD" "$(fe_src T-512)"
+run_exit "fe-design: design fields omitted blocks"            2 "$FE_GUARD" "$(fe_src T-513)"
+run_exit "fe-design: TBD is not a non-UI declaration"         2 "$FE_GUARD" "$(fe_src T-514)"
+run_exit "fe-design: N/A beside TBD blocks"                   2 "$FE_GUARD" "$(fe_src T-515)"
+run_exit "fe-design: unfilled template placeholder blocks"    2 "$FE_GUARD" "$(fe_src T-516)"
+run_exit "fe-design: N/A outside the header block blocks"     2 "$FE_GUARD" "$(fe_src T-517)"
+# A worktree copy of the task file must not let the dispatched role exempt itself.
+mkdir -p "$FE_FIX/.worktrees/fe-dev-T-510/docs/plan/phase-01/tasks"
+printf '%s\n' '# T-510' '- Track: fe' '- Linked Surface: N/A' > "$FE_FIX/.worktrees/fe-dev-T-510/docs/plan/phase-01/tasks/T-510.md"
+run_exit "fe-design: worktree copy of the task file cannot self-exempt" 2 "$FE_GUARD" "$(fe_src T-510)"
+run_stderr_contains "fe-design: block reports the declared surface" "$FE_GUARD" "$(fe_src T-511)" "Linked Surface: Login page"
+run_stderr_contains "fe-design: block reports a missing task file"  "$FE_GUARD" "$(fe_src T-200)" "was not found or not readable"
 
 # === Escape hatch ===
 run_exit "fe-design: escape hatch allows write"            0 "$FE_GUARD" "$(fe_w "$FE_FIX/.worktrees/fe-dev-T-200/web/src/Foo.tsx" "$FE_FIX/.worktrees/fe-dev-T-200")" "CLAUDE_SKIP_DESIGN_CONTRACT_CHECK=1"

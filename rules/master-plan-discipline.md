@@ -113,7 +113,7 @@ This split keeps `master-plan.md` small (~100 lines max for any size project), `
 - Linked US-IDs: US-008
 - Linked FR-IDs: FR-008
 - Dependencies: T-002 (auth middleware, done)
-- Design sub-status: (only when track is fe or be+fe with UI surface)
+- Design sub-status: (every fe or be+fe task; `N/A — <reason>` when it has no UI surface)
 
 ## Status history
 
@@ -150,6 +150,8 @@ Append-only. Never overwrite.
 Status changes are logged in the **task file's `## Status history` table** with ISO-8601 timestamp and the agent that proposed the change. Phase and master files reflect *current* status only; history lives in the task file.
 
 ### Design sub-statuses
+
+An `fe` or `be+fe` task with no UI surface (scaffold, build script, pure library code) declares `Design sub-status: N/A — <reason>`. The design guards accept an explicit `N/A`; an omitted field, an unfilled placeholder, or `TBD` is not a declaration, and FE source writes stay blocked until a design contract exists.
 
 For UI tasks (`fe` or `be+fe` with a UI surface), the additional design sub-status records design lifecycle progress: `design-ready-for-review`, `design-revision-needed`, `design-pending-user-confirmation`, `design-human-edited`, `design-confirmed`. The task's main status remains `not-started` while the design lifecycle runs; it transitions to `in-progress` only after `design-confirmed` (and `Frozen` API contract for `be+fe`).
 

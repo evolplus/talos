@@ -66,7 +66,10 @@ Per the schemas in `.claude/rules/master-plan-discipline.md` §8:
    - Linked SRS US-IDs and FR-IDs
    - Dependencies (other task IDs)
    - Initial status: `not-started` (or `contract-pending` for FE tasks awaiting a frozen API contract)
-   - Design sub-status field (only for `fe`/`be+fe` UI tasks)
+   - Design sub-status field for every `fe`/`be+fe` task. When the task has no UI surface (scaffold, build script, pure
+     library code), declare it: `Design sub-status: N/A — <reason>`. Do not omit the field; an undeclared FE task is
+     treated as UI-bearing and FE Dev's source writes are blocked until a design contract exists.
+   - `Design lineage: T-NNN (handoff only)` when a separate design task produces the handoff this task implements
    - Status history section with the creation row only
    - Linked artifacts placeholders (api-contract, test-cases, deploy-report, qa-report — populated later)
 

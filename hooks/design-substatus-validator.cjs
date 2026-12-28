@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { stripFencedCodeBlocks } = require('./lib/strip-fences.cjs');
 const IDS = require('./lib/artifact-ids.cjs');
+const { parseTaskMeta, resolveArtifactTaskId } = require('./lib/task-surface.cjs');
 
 const TASK_PATH_RE = /(^|\/)docs\/plan\/[^/]+\/tasks\/(T-[A-Za-z0-9_-]+)\.md$/i;
 
@@ -250,9 +251,17 @@ async function main() {
   const taskId = taskIdFromPath(filePath);
   if (!taskId) process.exit(0);
 
+  // The handoff and the BA report that verified it belong to whichever task
+  // produced the design. With a declared `Design lineage:` that is the lineage
+  // task, for both the full and the `(handoff only)` form. Every check below runs
+  // unchanged against that record, so an incomplete origin still blocks.
+  const { lineage, handoffId } = resolveArtifactTaskId(
+    parseTaskMeta(stripFencedCodeBlocks(finalContent)), taskId
+  );
+
   const violations = [
-    ...checkHandoff(root, taskId),
-    ...checkCompletenessReport(root, taskId),
+    ...checkHandoff(root, handoffId),
+    ...checkCompletenessReport(root, handoffId),
   ];
 
   if (violations.length === 0) process.exit(0);
@@ -261,10 +270,16 @@ async function main() {
     'design-substatus-validator: BLOCKED - task ' + taskId + ' cannot be marked design-confirmed yet.\n' +
     '  Violations (' + violations.length + '):\n' +
     violations.map(v => '    - ' + v).join('\n') + '\n\n' +
+    (lineage
+      ? '  Design lineage: `' + lineage + '` (declared in the task header) - the handoff and completeness\n' +
+        '  report resolve from ' + lineage + ', NOT from ' + taskId + '. Complete the ' + lineage + ' record or correct\n' +
+        '  the lineage; do not create ' + taskId + '-named copies.\n\n'
+      : '  If a separate design task produced the handoff, declare `Design lineage: T-NNN (handoff only)`\n' +
+        '  in this task header and both files resolve from that id.\n\n') +
     '  Required sequence:\n' +
-    '    1. UI/UX Designer create/import/revise/incorporate writes docs/uiux/handoffs/' + taskId + '.md.\n' +
+    '    1. UI/UX Designer create/import/revise/incorporate writes docs/uiux/handoffs/' + handoffId + '.md.\n' +
     '    2. The handoff includes non-empty Reference Render, Visual Composition Contract, Asset Export Manifest, Design Element Manifest, and token evidence.\n' +
-    '    3. BA Phase 3 writes docs/uiux/completeness-reports/' + taskId + '.md with verdict: qualified.\n' +
+    '    3. BA Phase 3 writes docs/uiux/completeness-reports/' + handoffId + '.md with verdict: qualified.\n' +
     '    4. The Designated Design Approver confirms the design version, then design-confirmed may be recorded.\n'
   );
   process.exit(2);
